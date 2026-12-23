@@ -1,0 +1,120 @@
+# Udgiv en ny version af Brandr Brandplan.
+# GitHub → Actions → "Udgiv ny version" → Run workflow → skriv versionsnummer.
+# Bygger en universal Mac-app (Apple Silicon + Intel), lægger DMG og opdateringsfiler
+# på en GitHub Release, og alle installerede apps tilbyder opdateringen ved næste start.
+name: Udgiv ny version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Nyt versionsnummer, fx 0.4.0"
+        required: true
+      notes:
+        description: "Hvad er nyt? (vises i appen)"
+        required: false
+        default: "Forbedringer og fejlrettelser."
+      maskine:
+        description: "Byggemaskine hos GitHub (Intel er mest stabil; macos-latest er Apple-chip og hurtigere, men kan stå i kø)"
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-latest
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ${{ inputs.maskine || 'macos-15-intel' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tjek versionsnummer
+        run: |
+          V="${{ inputs.version }}"; V="${V#v}"
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Versionsnummeret skal have formen 1.2.3"; exit 1; fi
+          if git rev-parse "v$V" >/dev/null 2>&1; then echo "::error::Version v$V er allerede udgivet. Vælg et højere nummer."; exit 1; fi
+          echo "V=$V" >> "$GITHUB_ENV"
+          REPO="$GITHUB_REPOSITORY"   # kode og udgivelser ligger i samme repo
+          echo "REL_OWNER=${REPO%%/*}" >> "$GITHUB_ENV"
+          echo "REL_NAME=${REPO##*/}" >> "$GITHUB_ENV"
+          echo "REL_REPO=$REPO" >> "$GITHUB_ENV"
+
+      - name: Tjek hemmeligheder
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PW: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::Mangler secret TAURI_SIGNING_PRIVATE_KEY (se OPSÆTNING.md)"; exit 1; }
+          [ -n "$PW" ] || { echo "::error::Mangler secret TAURI_SIGNING_PRIVATE_KEY_PASSWORD (se OPSÆTNING.md)"; exit 1; }
+
+      - name: Tjek for sagsspecifikt indhold (repoet er offentligt)
+        run: |
+          if git grep -nIwE '2[0-9]{6}' -- web/*.js web/*.html README.md 'OPS*.md' tools | grep -vE '2600000'; then
+            echo "::error::Der står noget, der ligner et sagsnummer. Brug 2600000 som eksempel."; exit 1; fi
+
+      - name: Sæt versionsnummer
+        run: |
+          node -e "const fs=require('fs');for(const f of ['package.json','src-tauri/tauri.conf.json']){const j=JSON.parse(fs.readFileSync(f));j.version=process.env.V;fs.writeFileSync(f,JSON.stringify(j,null,2)+'\n');}"
+          sed -i '' -E "s/^version = \"[^\"]+\"/version = \"$V\"/" src-tauri/Cargo.toml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Gem versionsnummer i koden
+        run: |
+          (cd src-tauri && cargo update --workspace --offline || cargo update --workspace)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Version $V" || echo "Versionsnummer allerede sat"
+          git push origin HEAD
+
+      - name: Slå automatisk opdatering til
+        run: |
+          node -e "const fs=require('fs');const f='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(f));j.bundle.createUpdaterArtifacts=true;j.plugins.updater.endpoints=['https://github.com/'+process.env.REL_REPO+'/releases/latest/download/latest.json'];fs.writeFileSync(f,JSON.stringify(j,null,2));"
+
+      - name: Byg og udgiv
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          owner: ${{ env.REL_OWNER }}
+          repo: ${{ env.REL_NAME }}
+          tagName: v${{ env.V }}
+          releaseCommitish: main
+          releaseName: Brandr Brandplan ${{ env.V }}
+          releaseBody: ${{ inputs.notes }}
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+          args: --target universal-apple-darwin
+
+      - name: Markér versionen i koden
+        run: |
+          git fetch --tags
+          if ! git rev-parse "v$V" >/dev/null 2>&1; then git tag "v$V" && git push origin "v$V"; fi
+          echo "### Brandr Brandplan $V er udgivet" >> "$GITHUB_STEP_SUMMARY"
+          echo "Hent: https://github.com/$REL_REPO/releases/latest" >> "$GITHUB_STEP_SUMMARY"
