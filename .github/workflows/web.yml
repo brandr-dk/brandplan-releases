@@ -1,0 +1,85 @@
+# Webudgaven til iPad/iPhone (kontroltilstand) på GitHub Pages.
+# Kører af sig selv efter hver "Udgiv ny version", eller manuelt: Actions → Opdatér webudgave → Run workflow.
+# Lægges på gh-pages i release-repoet: https://<ejer>.github.io/<release-repo>/
+# Siden er offentlig for den, der har linket, men beder søgemaskiner om ikke at vise den.
+name: Opdatér webudgave
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Udgiv ny version"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web
+  cancel-in-progress: true
+
+jobs:
+  web:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Byg webudgaven
+        run: |
+          python3 tools/build.py tauri
+          V=$(node -p "require('./package.json').version")
+          echo "V=$V" >> "$GITHUB_ENV"
+          cd dist
+          cp ../src-tauri/icons/128x128@2x.png apple-touch-icon.png
+          cp ../src-tauri/icons/icon.png icon-512.png
+          touch .nojekyll
+          printf 'User-agent: *\nDisallow: /\n' > robots.txt
+          cat > manifest.webmanifest <<'EOF'
+          {
+            "name": "Brandr Brandplan",
+            "short_name": "Brandplan",
+            "start_url": "./",
+            "scope": "./",
+            "display": "standalone",
+            "background_color": "#c9ced5",
+            "theme_color": "#b41e32",
+            "icons": [
+              { "src": "apple-touch-icon.png", "sizes": "256x256", "type": "image/png" },
+              { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+            ]
+          }
+          EOF
+          HEAD='<meta name="robots" content="noindex, nofollow"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Brandplan"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#b41e32"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="manifest" href="manifest.webmanifest">'
+          python3 - "$HEAD" <<'PY'
+          import sys
+          p = 'index.html'; s = open(p, encoding='utf-8').read()
+          s = s.replace('initial-scale=1"', 'initial-scale=1,viewport-fit=cover"', 1).replace('</head>', sys.argv[1] + '</head>', 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+          ls -la
+
+      - name: Læg på GitHub Pages
+        env:
+          RT: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="$GITHUB_REPOSITORY"
+          cd dist
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email noreply
+          git add -A
+          git commit -qm "Webudgave $V"
+          git push -f "https://x-access-token:${RT}@github.com/${REPO}.git" gh-pages
+          OWNER="${REPO%%/*}"; NAME="${REPO##*/}"
+          echo "### Webudgave $V er lagt ud" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://${OWNER,,}.github.io/${NAME}/" >> "$GITHUB_STEP_SUMMARY"
