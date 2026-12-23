@@ -86,13 +86,26 @@ const AREAS = {
   ataD: { name: 'Dækket område af ATA-anlæg', c: '#8c5a3c', x: 'gap', lw: .05 },
   /* bilag 13, 2.7: redningsberedskabets indsatsforhold */
   brandvej: { name: 'Redningsberedskabets tilkørselsvej (brandvej)', c: '#ee4731', sp: .25, lw: .025, ang: [45, -45] },
-  /* bilag 13 har én fælles gul signatur til udstigningsareal og brandredningsareal for bærbare stiger. Brandr skelner:
-     krydsskravering (bilagets) til bærbare stiger, vandrette streger i samme gule til udstigningsareal. */
-  udstig: { name: 'Udstigningsareal', c: '#fafa00', sp: .35, lw: .04, ang: [0], edge: '#c8c800' },
-  baerbarR: { name: 'Brandredningsareal for bærbare stiger', c: '#fafa00', sp: .25, lw: .025, ang: [45, -45], edge: '#c8c800' },
+  /* bilag 13 har én fælles gul signatur til udstigningsareal og brandredningsareal for bærbare stiger. Brandr skelner med
+     udfyldte, let gennemsigtige flader (fo): orange til udstigning, grøn til bærbare stiger. Flugtvejsarealer er skraverede, ikke udfyldte.
+     mal = kravets mindstemål i m [langs, på tværs], vejl. kap. 5: 5.2.4 (12 m vej; 3,0 + 2 × 1,5 m), 5.2.3.3 og 5.2.3.1. Ét klik placerer området i de mål. */
+  udstig: { name: 'Udstigningsareal', c: '#f0821e', fo: .55, edge: '#c85000', mal: [12, 6] },
+  baerbarR: { name: 'Brandredningsareal for bærbare stiger', c: '#0a9664', fo: .5, edge: '#056b45', mal: [5, 5] },
   baerbar: { name: 'Udstigningsareal / brandredningsareal for bærbare stiger', c: '#fafa00', sp: .25, lw: .025, ang: [45, -45], edge: '#c8c800', old: true },   // kun i tegninger fra før 0.21
-  koerbar: { name: 'Brandredningsareal for kørbare stiger', c: '#1e78be', sp: .25, lw: .025, ang: [45, -45] },
+  koerbar: { name: 'Brandredningsareal for kørbare stiger', c: '#1e78be', sp: .25, lw: .025, ang: [45, -45], mal: [12, 5.5] },
 };
+/* Områder med faste mål: rektangel om midtpunktet c, drejet r grader. k = punkter pr. meter */
+const fixedArea = st => { const A = AREAS[st]; return (A && A.mal) || null; };
+function malRect(st, c, r, k) {
+  const [l, b] = fixedArea(st), a = r * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a), x = l * k / 2, y = b * k / 2;
+  return [[-x, -y], [x, -y], [x, y], [-x, y]].map(q => [c[0] + q[0] * ux - q[1] * uy, c[1] + q[0] * uy + q[1] * ux]);
+}
+/* længste og korteste side i m for et område med fire hjørner; den korteste af to modstående sider tæller */
+function areaSides(pts, k) {
+  if (!pts || pts.length !== 4) return null;
+  const d = pts.map((q, i) => dist(q, pts[(i + 1) % 4]) / k), a = Math.min(d[0], d[2]), b = Math.min(d[1], d[3]);
+  return { l: Math.max(a, b), b: Math.min(a, b), first: a >= b };
+}
 /* Områdets primitiver. f = punkter pr. meter (tegningen) eller fast målestok i signaturforklaringen (lg). */
 function areaPrims(A, poly, k, lg) {
   const P = [], f = lg ? 4 * MM : k;
@@ -102,6 +115,10 @@ function areaPrims(A, poly, k, lg) {
     const cs = [[x0, y0], [x1, y1], [x1, y0], [x0, y1]], at = (q, t) => [q[0] + (c[0] - q[0]) * t, q[1] + (c[1] - q[1]) * t];
     if (A.x === 'full') { seg(cs[0], cs[1]); seg(cs[2], cs[3]); }
     else cs.forEach(q => { seg(q, at(q, .55)); seg(at(q, .86), c); });   // lange arme ude ved hjørnerne, lille kryds i midten
+    return P;
+  }
+  if (A.fo) {   // udfyldt flade med tydelig kant
+    P.push({ k: 'path', cmds: polyPath(poly, true), f: A.c, fo: A.fo, s: A.edge, w: lg ? .35 * MM : Math.max(.15 * k, .25 * MM), join: 'miter' });
     return P;
   }
   (A.layers || [{ c: A.c, sp: A.sp, lw: A.lw, ang: A.ang, dash: A.dash }]).forEach(L => P.push({ k: 'hatch', poly, c: L.c, sp: L.sp * f, lw: L.lw * f, ang: L.ang, off: L.off, dash: L.dash && L.dash.map(v => v * f) }));
@@ -1101,6 +1118,7 @@ function areaIcon(k, A) {
     const l = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${A.c}" stroke-width="1.2"/>`;
     return A.x === 'full' ? l(8, 2, 32, 14) + l(32, 2, 8, 14) : l(8, 2, 16, 6) + l(32, 14, 24, 10) + l(32, 2, 24, 6) + l(8, 14, 16, 10) + l(18, 6, 22, 10) + l(22, 6, 18, 10);
   }
+  if (A.fo) return `<rect x="2" y="2" width="36" height="12" fill="${A.c}" fill-opacity="${A.fo}" stroke="${A.edge}" stroke-width="1.5"/>`;
   const Ls = A.layers || [{ c: A.c, ang: A.ang }];
   return `<defs>${Ls.map((L, i) => `<pattern id="pp${k}${i}" width="${A.layers ? 6 : 5}" height="${A.layers ? 6 : 5}" patternUnits="userSpaceOnUse" patternTransform="rotate(${L.ang[0] === 0 ? 90 : 45})"><rect x="${L.off ? 3 : 0}" y="0" width="${A.layers ? 3 : 1}" height="6" fill="${L.c}"/>${L.ang.length > 1 ? `<rect x="0" y="0" width="5" height="1" fill="${L.c}"/>` : ''}</pattern>`).join('')}</defs>${Ls.map((L, i) => `<rect x="2" y="2" width="36" height="12" fill="url(#pp${k}${i})"/>`).join('')}<rect x="2" y="2" width="36" height="12" fill="none" stroke="${A.edge || A.c}"/>`;
 }
@@ -1341,8 +1359,9 @@ function renderDraft() {
 }
 function renderGhost(pt) {
   const g = $('#gTemp');
-  if ((tool !== 'sym' && tool !== 'kurve') || !pt) { if (!draft) g.innerHTML = ''; return; }
+  if ((tool !== 'sym' && tool !== 'kurve' && !fixTool()) || !pt || (draft && fixTool())) { if (!draft) g.innerHTML = ''; return; }
   clipN = 2e5;
+  if (tool === 'area') { if (!pg().ptPerM) { g.innerHTML = ''; return; } g.innerHTML = `<g opacity=".75">${areaPrims(AREAS[toolArg], malRect(toolArg, pt, ghostRot, ppm()), gppm()).map(primSVG).join('')}</g>`; return; }
   if (tool === 'kurve') { g.innerHTML = `<g opacity=".75">${prims({ t: 'kurve', id: toolArg, x: pt[0], y: pt[1], r: ghostRot, fx: ghostFx || undefined }).map(primSVG).join('')}</g>`; return; }
   g.innerHTML = `<g opacity=".55">${prims({ t: 'sym', id: toolArg, x: pt[0], y: pt[1], r: ghostRot, fx: ghostFx || undefined, label: PARAM[toolArg] === 'door' ? String(nextDoor()) : undefined }).map(primSVG).join('')}</g>`;
 }
@@ -1726,8 +1745,10 @@ const VHINTS = {
   cloudbox: 'Træk en sky op over området, og tryk derefter hvor teksten skal stå.',
   box: 'Tryk hvor tekstboksen skal stå, og skriv.',
 };
-function hintFor(t) { return (viewer && VHINTS[t]) || HINTS[t] || ''; }
+const malTxt = st => { const [l, b] = fixedArea(st); return `${fmt(l, 1)} × ${fmt(b, 1)} m`; };
+function hintFor(t) { if (t === 'area' && fixedArea(toolArg)) return `Klik for at placere området i kravets mindstemål, ${malTxt(toolArg)}. R drejer 90° før placering. Træk i stedet for et andet mål.`; return (viewer && VHINTS[t]) || HINTS[t] || ''; }
 const DRAGTOOLS = ['box', 'cloud', 'cloudbox', 'rect', 'ellipse'];
+const fixTool = () => tool === 'area' && !!fixedArea(toolArg);   // områdeværktøj med faste mål
 const RECTPOLY = ['area', 'marea'];   // arealer: træk = rektangel, klik = polygon
 const TWOPT = ['arrow', 'leader', 'mlen', 'calib', 'callout'];
 function setTool(t, arg) {
@@ -1921,13 +1942,14 @@ stage.addEventListener('pointerup', e => {
     draft.mode = 'corner2'; return;
   }
   if (draft.rect) { draft.down = false; finishDraft(); return; }
+  if (draft.down && draft.t === 'area' && draft.pts.length === 1 && fixedArea(draft.proto.style)) { placeFixed(draft.proto.style, draft.pts[0]); return; }
   if (draft.down && draft.pts && draft.pts.length === 1 && RECTPOLY.includes(draft.t)) { draft.down = false; return; }
   if (draft.down && draft.pts && draft.pts.length === 1 && TWOPT.includes(draft.t)) {
     draft.down = false;
     if (Math.hypot(e.clientX - draft.sx, e.clientY - draft.sy) > 6) { draft.pts.push(toPage(e.clientX, e.clientY)); finishDraft(); }
   }
 });
-stage.addEventListener('pointerleave', () => { if ((tool === 'sym' || tool === 'kurve') && !draft) $('#gTemp').innerHTML = ''; });
+stage.addEventListener('pointerleave', () => { if ((tool === 'sym' || tool === 'kurve' || fixTool()) && !draft) $('#gTemp').innerHTML = ''; });
 function onDouble(e, touch) {
   if (draft && (draft.pts || draft.mode === 'poly')) { e.preventDefault && e.preventDefault(); finishDraft(); return; }
   if (tool === 'select' && !viewer && e.clientX != null) {   // dobbeltklik på tegningshovedet: ret feltet i panelet
@@ -2037,6 +2059,27 @@ function placeLinkedBox(pt) {
   afterCreateBox(m);
 }
 function afterCreateBox(m) { setTool('select'); sel = m.key; renderMarks(); startEdit(m, true); }
+/* ét klik: området i kravets mål. Kræver en kendt målestok, ellers ville målet være forkert */
+function placeFixed(st, c) {
+  draft = null; renderDraft();
+  if (!pg().ptPerM) { toast(`Siden har ingen målestok. Kalibrér først, så området bliver ${malTxt(st)}.`); return; }
+  const m = addMark({ t: 'area', style: st, pts: malRect(st, c, ghostRot, ppm()) });
+  setTool('select'); sel = m.key; renderMarks(); renderProps();
+  $('#hint').textContent = 'Træk i området for at flytte det, og i den runde prik for at dreje (⇧ = frit). ⌘D laver en kopi.';
+}
+/* sæt et område til kravets mål: samme midtpunkt og samme retning */
+function setFixed(m) {
+  const S = areaSides(m.pts, ppm()); if (!S) return;
+  const a = m.pts[S.first ? 0 : 1], b = m.pts[S.first ? 1 : 2], n = m.pts.length;
+  const c = [m.pts.reduce((x, q) => x + q[0], 0) / n, m.pts.reduce((x, q) => x + q[1], 0) / n];
+  m.pts = malRect(m.style, c, Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI, ppm());
+}
+function malInfo(m) {
+  const M = fixedArea(m.style), S = M && areaSides(m.pts, ppm()); if (!M) return '';
+  if (!pg().ptPerM) return '<p class="muted sm warnc">Siden har ingen målestok, så målene kan ikke vurderes.</p>';
+  const lille = S && (S.l < M[0] - .01 || S.b < M[1] - .01), ens = S && Math.abs(S.l - M[0]) <= .01 && Math.abs(S.b - M[1]) <= .01;
+  return `<p class="muted">${S ? `Mål ${fmt(S.l, 2)} × ${fmt(S.b, 2)} m. ` : ''}Kravets mindstemål er ${malTxt(m.style)}.</p>${lille ? '<p class="muted sm warnc">Området er mindre end kravet.</p>' : ''}${S && !ens ? `<div class="acts"><button class="btn" id="p-mal">Sæt til ${malTxt(m.style)}</button></div>` : ''}`;
+}
 function finishDraft() {
   const d = draft; draft = null;
   if (!d) return;
@@ -2103,9 +2146,9 @@ window.addEventListener('keydown', e => {
   }
   if (tool === 'select' && isMulti() && (e.code === 'KeyR' || e.code === 'KeyF')) { e.code === 'KeyR' ? turnSel(e.shiftKey ? -90 : 90) : mirrorSel(e.shiftKey); return; }
   const selM = sel && !isMulti() && findMark(sel);
-  if ((e.key === 'r' || e.key === 'R') && (tool === 'sym' || tool === 'kurve' || (tool === 'select' && canTurn(selM)))) {
+  if ((e.key === 'r' || e.key === 'R') && (tool === 'sym' || tool === 'kurve' || fixTool() || (tool === 'select' && canTurn(selM)))) {
     const d = e.shiftKey ? -90 : 90;
-    if (tool === 'sym' || tool === 'kurve') { ghostRot = (ghostRot + d + 360) % 360; renderGhost(lastPt); return; }
+    if (tool === 'sym' || tool === 'kurve' || fixTool()) { ghostRot = (ghostRot + d + 360) % 360; renderGhost(lastPt); return; }
     if (lockedStop()) return; snap(); turnMark(selM, d); renderMarks(); renderProps(); return;
   }
   if (e.code === 'KeyF' && e.shiftKey && tool === 'select' && canTurn(selM)) { flipSel(true); return; }   // ⇧F spejlvender lodret
@@ -2447,7 +2490,7 @@ function renderProps() {
       h += `<p class="muted sm">Fuld streg: arealbehov (karrosseri inkl. udhæng og bagendeudsving). Stiplet: sporareal (yderste og inderste hjulspor). Prikken ved køretøjets forende er drejepunktet; svinget begynder dér.</p>`;
     }
     if (m.t === 'line') h += `<label class="f" for="p-style"><span>Bygningsdel</span><select id="p-style">${Object.entries(LINES).map(([k, L]) => `<option value="${k}" ${k === m.style ? 'selected' : ''}>${esc(L.name)}</option>`).join('')}</select></label><p class="muted">Længde ${fmt(polyLen(m.pts) / ppm())} m. Farve og tykkelse følger bilag 13.</p>`;
-    if (m.t === 'area') h += `<label class="f" for="p-style"><span>Område</span><select id="p-style">${Object.entries(AREAS).filter(([k, A]) => !A.old || k === m.style).map(([k, A]) => `<option value="${k}" ${k === m.style ? 'selected' : ''}>${esc(A.name)}</option>`).join('')}</select></label><p class="muted">Areal ${fmt(polyArea(m.pts) / ppm() ** 2)} m²</p>${AREAS[m.style] && AREAS[m.style].old ? '<p class="muted sm warnc">Den fælles signatur er delt i to. Vælg <b>Udstigningsareal</b> eller <b>Brandredningsareal for bærbare stiger</b> i listen ovenfor.</p>' : ''}`;
+    if (m.t === 'area') h += `<label class="f" for="p-style"><span>Område</span><select id="p-style">${Object.entries(AREAS).filter(([k, A]) => !A.old || k === m.style).map(([k, A]) => `<option value="${k}" ${k === m.style ? 'selected' : ''}>${esc(A.name)}</option>`).join('')}</select></label><p class="muted">Areal ${fmt(polyArea(m.pts) / ppm() ** 2)} m²</p>${malInfo(m)}${AREAS[m.style] && AREAS[m.style].old ? '<p class="muted sm warnc">Den fælles signatur er delt i to. Vælg <b>Udstigningsareal</b> eller <b>Brandredningsareal for bærbare stiger</b> i listen ovenfor.</p>' : ''}`;
     if (m.t === 'box') {
       h += `<label class="f" for="p-text"><span>Tekst</span><textarea id="p-text" rows="4">${esc(m.text)}</textarea></label>
         <div class="acts szrow" title="Markér noget af teksten ovenfor, og vælg størrelsen (⌘+ / ⌘−)"><span class="sm">Markeret tekst:</span><button class="btn" id="p-szdn" aria-label="Mindre skrift">A−</button><button class="btn" id="p-szup" aria-label="Større skrift">A+</button><button class="btn" id="p-sz0">Nulstil</button><output id="p-szv" class="muted sm">Markér tekst</output></div>
@@ -2600,6 +2643,7 @@ function bindProps(m) {
       ['select', 'keyup', 'pointerup'].forEach(ev => on('p-text', ev, szShow));
     }
     on('p-style', 'change', e => { snap(); m.style = e.target.value; if (m.t === 'line') lastLine = m.style; renderMarks(); renderProps(); });
+    on('p-mal', 'click', () => { snap(); setFixed(m); renderMarks(); renderProps(); });
     on('p-kind', 'change', e => { snap(); m.kind = e.target.value; renderMarks(); renderProps(); });
     live('p-io', el => { m.o = +el.value / 100; const o = $('#p-io-o'); if (o) o.textContent = el.value + ' %'; }, true);
     on('p-iframe', 'change', e => { snap(); if (e.target.checked) m.frame = true; else delete m.frame; renderMarks(); });

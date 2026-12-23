@@ -9,6 +9,12 @@ Samme kode kører to steder:
 
 Version 0.10.
 
+## Farver og faste mål på udstignings- og redningsarealer (0.26)
+
+- **Udstigningsareal** er en orange, let gennemsigtig flade med kraftig kant. **Brandredningsareal for bærbare stiger** er grøn på samme måde. Bilag 13 (2.7) viser begge med én fælles gul signatur og bruger orange og grøn til andre formål; farverne er Brandrs egne supplerende signaturer og forklares i signaturforklaringen. Flugtvejsarealer er også grønne, men skraverede. Ældre tegninger får de nye farver, når de åbnes og gemmes; områder med den fælles signatur fra før 0.21 er stadig gule.
+- **Faste mål**: ét klik placerer området i kravets mindstemål (vejledning til kap. 5, kapitel 5): udstigningsareal 12 × 6 m (12 m vej, 3,0 m bred, plus 1,5 m på hver side), bærbare stiger 5 × 5 m, kørbare stiger 12 × 5,5 m. R drejer 90° før placering; bagefter drejes med den runde prik. Træk giver stadig et frit rektangel. Siden skal have en målestok.
+- Panelet viser områdets mål, advarer hvis det er mindre end kravet, og *Sæt til …* retter det til kravets mål om samme midtpunkt og i samme retning. Gemmes som almindelige punkter, så filformatet er uændret.
+
 ## EI 30 og sænkede tal (0.25)
 
 - **Brandadskillelse EI 30 [BD-bygningsdel 30]**, fx mod tagrum: blå, stiplet streg, 0,2 m. Bilag 13 har ingen EI 30-væg; det er en supplerende signatur (bilag 13, 1.2.2) og forklares automatisk i signaturforklaringen.
@@ -46,7 +52,7 @@ Version 0.10.
 
 ## Egne signaturer og to stigearealer (0.21)
 
-- **Udstigningsareal** og **Brandredningsareal for bærbare stiger** er nu to områder med hver sin linje i signaturforklaringen. Bilag 13 (2.7) har kun én fælles gul signatur; brandredningsarealet beholder bilagets krydsskravering, og udstigningsarealet har vandrette streger i samme gule (Brandrs egen variant, jf. bilagets adgang til supplerende signaturer). Ældre tegninger beholder den fælles signatur, indtil man vælger en af de to under *Område*.
+- **Udstigningsareal** og **Brandredningsareal for bærbare stiger** er nu to områder med hver sin linje i signaturforklaringen. Bilag 13 (2.7) har kun én fælles gul signatur; brandredningsarealet beholder bilagets krydsskravering, og udstigningsarealet har vandrette streger i samme gule (Brandrs egen variant, jf. bilagets adgang til supplerende signaturer). (Udseendet er ændret i 0.26.) Ældre tegninger beholder den fælles signatur, indtil man vælger en af de to under *Område*.
 - **Egne signaturer**: vælg en streg, pil, sky, et rektangel eller en ellipse, sæt flueben i *Vis i signaturforklaringen*, og skriv et navn (fx «Redningsvej»). Samme navn og udseende giver én linje. Gruppen *Egne signaturer* i venstre panel tegner flere med samme navn og stil. Vælges signaturforklaringen, kan navnene rettes samlet. Panelet advarer, hvis stregfarven allerede bruges i bilag 13.
 - Navnet gemmes på markeringen (`lg` i `brandr-data.json`) og følger med ved kopi, fletning og *skift grundlag*.
 
