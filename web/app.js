@@ -61,6 +61,7 @@ const LINES = {
   bs60: { name: 'Brandsektionsadskillelse EI 60 / A2-s1,d0 [BS-bygningsdel 60]', c: '#ff0000', w: .2 },
   bs60m: { name: 'Tung brandsektionsadskillelse EI 60-M / A2-s1,d0 [Tung BS-bygningsdel 60]', c: '#ff0000', w: .3, d: [.8, .4, .4, .4] },
   bd60: { name: 'Brandcelleadskillelse EI 60 [BD-bygningsdel 60]', c: '#1e78be', w: .2 },
+  ei30: { name: 'Brandadskillelse EI 30 [BD-bygningsdel 30]', c: '#1e78be', w: .2, d: [.6, .3] },   // supplerende (bilag 13, 1.2.2): bilaget har ingen EI 30; blå som brandcelleadskillelser, stiplet så den ikke ligner EI 60
   e60: { name: 'Passiv brandmæssig adskillelse E 60 eller EW 60', c: '#fab400', w: .2 },
   e30: { name: 'Passiv brandmæssig adskillelse E 30 eller EW 30', c: '#82fadc', w: .2 },
   ei15: { name: 'Passiv brandmæssig adskillelse EI 15', c: '#fac8c8', w: .2 },
@@ -280,7 +281,19 @@ function ortho(prev, p) {
 function mat(x, y, rDeg, k) { const r = rDeg * Math.PI / 180, c = Math.cos(r) * k, s = Math.sin(r) * k; return [c, s, -s, c, x, y]; }
 function mmul(m, n) { return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]; }
 function mapp(m, p) { return [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]; }
-function textW(t, size, bold, italic) { measCtx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}100px ${FONT}`; return measCtx.measureText(t).width / 100 * size; }
+/* Sænkede tal og bogstaver i brandklasser: EI2 → EI₂, S200 → S₂₀₀, Sa → Sₐ, CO2 → CO₂. Teksten gemmes uændret; kun visningen sænkes.
+   (Ingen lookbehind i mønsteret: ældre Safari/WebKit kan ikke læse det.) */
+const SUB_RE = /\b(EI)([12])(?!\d|[.,]\d)|((?:^|[\s\-\/(]|\bC)S)(200|a)(?![\wæøåÆØÅ])|\b(CO)(2)(?!\d)/g, SUB_K = .68, SUB_DY = .16;
+function subParts(t) {   // [[tekst, sænket], …]
+  t = String(t ?? ''); if (!/EI[12]|S200|Sa|CO2/.test(t)) return [[t, false]];
+  const out = []; let i = 0;
+  t.replace(SUB_RE, (m, a, a2, b, b2, c, c2, at) => { const lo = a2 || b2 || c2, k = at + m.length - lo.length; if (k > i) out.push([t.slice(i, k), false]); out.push([lo, true]); i = at + m.length; return m; });
+  if (i < t.length || !out.length) out.push([t.slice(i), false]);
+  return out;
+}
+const escSub = t => subParts(t).map(([x, lo]) => lo ? `<sub>${esc(x)}</sub>` : esc(x)).join('');
+function textW(t, size, bold, italic) { const P = subParts(t); return P.length === 1 ? textW1(t, size, bold, italic) : P.reduce((w, [x, lo]) => w + textW1(x, lo ? size * SUB_K : size, bold, italic), 0); }
+function textW1(t, size, bold, italic) { measCtx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}100px ${FONT}`; return measCtx.measureText(t).width / 100 * size; }
 /* Brandr-skrift (IBM Plex Sans) og -logo til tegningshovedet. Filerne ligger i appen (window.BRANDR_ASSETS, se tools/build.py). */
 const PLEX = "'Brandr Plex', 'IBM Plex Sans', Helvetica, Arial, sans-serif";
 const BRANDR_LOGO = window.BRANDR_ASSETS ? { src: window.BRANDR_ASSETS.logo, w: 900, h: 281, type: 'image/png' } : null;
@@ -1061,6 +1074,10 @@ function legendPrims(m, p) {
    SVG rendering
    ========================================================================= */
 let clipN = 0;
+function svgSub(t, size) {
+  const P = subParts(t); if (P.length === 1) return esc(t);
+  let was = false; return P.map(([x, lo]) => { const dy = (lo ? 1 : 0) - (was ? 1 : 0); was = lo; return `<tspan${dy ? ` dy="${+(dy * SUB_DY * size).toFixed(4)}"` : ''}${lo ? ` font-size="${+(size * SUB_K).toFixed(4)}"` : ''}>${esc(x)}</tspan>`; }).join('');
+}
 function primSVG(q) {
   switch (q.k) {
     case 'path': return `<path d="${cmdsToD(q.cmds)}" fill="${q.f || 'none'}"${q.f && q.fo != null && q.fo < 1 ? ` fill-opacity="${q.fo}"` : ''}${q.s ? ` stroke="${q.s}" stroke-width="${q.w}"${q.so != null && q.so < 1 ? ` stroke-opacity="${q.so}"` : ''}` : ''}${q.dash ? ` stroke-dasharray="${q.dash.join(' ')}"` : ''} stroke-linecap="${q.cap || 'round'}" stroke-linejoin="${q.join || (q.cap === 'butt' ? 'miter' : 'round')}" fill-rule="${q.nz ? 'nonzero' : 'evenodd'}"/>`;
@@ -1068,7 +1085,7 @@ function primSVG(q) {
     case 'text': {
       const dy = q.vcenter ? q.size * .36 : 0, rot = q.r ? ` transform="rotate(${q.r} ${q.ox ?? q.x} ${q.oy ?? q.y})"` : '';
       const ff = q.ff === 'plex' ? ` font-family="${PLEX}" font-weight="${q.w || 400}"${q.ls ? ` letter-spacing="${q.ls}"` : ''}` : ` font-family="${FONT}"${q.bold ? ' font-weight="bold"' : ''}${q.italic ? ' font-style="italic"' : ''}`;
-      return `<text x="${q.x}" y="${q.y + dy}" font-size="${q.size}" fill="${q.c}"${q.o != null && q.o < 1 ? ` fill-opacity="${q.o}"` : ''} text-anchor="${q.anchor || 'start'}"${ff} xml:space="preserve"${rot}>${esc(q.text)}</text>`;
+      return `<text x="${q.x}" y="${q.y + dy}" font-size="${q.size}" fill="${q.c}"${q.o != null && q.o < 1 ? ` fill-opacity="${q.o}"` : ''} text-anchor="${q.anchor || 'start'}"${ff} xml:space="preserve"${rot}>${q.ff === 'plex' ? esc(q.text) : svgSub(q.text, q.size)}</text>`;
     }
     case 'img': return `<image href="${q.src}" x="${q.x}" y="${q.y}" width="${q.w}" height="${q.h}" preserveAspectRatio="${q.par || 'xMinYMin meet'}"${q.o != null && q.o < 1 ? ` opacity="${q.o}"` : ''}${q.r || q.fx || q.fy ? ` transform="matrix(${imgMat(q).map(v => +v.toFixed(5)).join(' ')})"` : ''}/>`;
     case 'hatch': {
@@ -2294,7 +2311,7 @@ function buildLeft() {
   SYM.forEach(s => (cats[s.cat] = cats[s.cat] || []).push(s));
   const openState = {}; document.querySelectorAll('#lib details').forEach(d => openState[d.dataset.cat] = d.open);
   let h = `<details open class="grp" data-cat="__lines"><summary>Bygningsdele og områder <span>${Object.keys(LINES).length + Object.values(AREAS).filter(A => !A.old).length}</span></summary><div class="lines">` +
-    Object.entries(LINES).map(([k, L]) => `<button class="line-item" data-tool="line" data-arg="${k}" title="${esc(L.name)}"><svg width="40" height="12" aria-hidden="true"><line x1="2" y1="6" x2="38" y2="6" stroke="${L.c}" stroke-width="${L.w > .2 ? 6 : 4}" ${L.d ? `stroke-dasharray="${L.d.map(v => v * 10).join(' ')}"` : ''}/></svg><span>${esc(L.name.replace(/ \/ A2-s1,d0/, '').replace(/ \[.*\]/, ''))}</span></button>`).join('') +
+    Object.entries(LINES).map(([k, L]) => `<button class="line-item" data-tool="line" data-arg="${k}" title="${esc(L.name)}"><svg width="40" height="12" aria-hidden="true"><line x1="2" y1="6" x2="38" y2="6" stroke="${L.c}" stroke-width="${L.w > .2 ? 6 : 4}" ${L.d ? `stroke-dasharray="${L.d.map(v => v * 10).join(' ')}"` : ''}/></svg><span>${escSub(L.name.replace(/ \/ A2-s1,d0/, '').replace(/ \[.*\]/, ''))}</span></button>`).join('') +
     Object.entries(AREAS).filter(([, A]) => !A.old).map(([k, A]) => `<button class="line-item" data-tool="area" data-arg="${k}" title="${esc(A.name)}"><svg width="40" height="16" aria-hidden="true">${areaIcon(k, A)}</svg><span>${esc(A.name)}</span></button>`).join('') +
     `</div></details><details class="grp" id="ownGrp" data-cat="__own" ${openState.__own === false ? '' : 'open'}><summary>Egne signaturer <span>0</span></summary><div class="lines"></div></details>`;
   if (KURV) {
@@ -2309,7 +2326,7 @@ function buildLeft() {
     const custom = c === CUSTOM_CAT;
     const open = openState[c] ?? (c === 'Døre' || c === 'Flugtveje' || custom);
     h += `<details class="grp" data-cat="${esc(c)}" ${open ? 'open' : ''}><summary>${esc(c)} <span>${list.length}</span></summary><div class="syms">` +
-      list.map(s => `<button class="sym-item" data-id="${s.id}" title="${esc(s.name)}${s.custom ? ' (Alt-klik for at redigere)' : ''}">${symIcon(s)}<span>${esc(s.name)}</span></button>`).join('') +
+      list.map(s => `<button class="sym-item" data-id="${s.id}" title="${esc(s.name)}${s.custom ? ' (Alt-klik for at redigere)' : ''}">${symIcon(s)}<span>${escSub(s.name)}</span></button>`).join('') +
       (custom ? `<button class="sym-add" id="btnAddSym" title="Importér et nyt symbol fra SVG">＋<span>Nyt</span></button>` : '') + '</div>' +
       (custom ? `<div class="libbar"><button class="lnk" id="btnLib">Brandr-bibliotek og husstil…</button></div>` : '') + '</details>';
   });
@@ -2394,7 +2411,7 @@ function renderProps() {
     h += `<section><h3>${propTitle(m)}</h3>`;
     if (m.t === 'sym') {
       const s = SYMBYID[m.id] || { name: 'Ukendt symbol' }, kind = PARAM[m.id];
-      h += `<p class="muted">${esc(s.name)}</p>`;
+      h += `<p class="muted">${escSub(s.name)}</p>`;
       if (kind === 'door') h += field('p-label', 'Dørnummer (henviser til signaturforklaringen)', m.label, 'text', 'inputmode="numeric"') + (+m.label > 3 ? field('p-doortxt', 'Klassifikation for dør nr. ' + esc(m.label), doc.doors[m.label] || '', 'text', 'list="doorPresets" placeholder="Vælg eller skriv, fx Dør EI 60"') + '<div class="acts"><button class="btn" id="p-doorbuild">Byg klassifikation…</button></div>' : '');
       if (kind === 'pers') h += field('p-label', 'Personbelastning', m.label);
       if (kind === 'flow') h += field('p-label', 'Personantal for flugtvejen', m.label);
@@ -2564,7 +2581,7 @@ function countSection() {
   const cur = new Map(), all = new Map();
   doc.pages.forEach((p, i) => p && p.marks.forEach(m => { if (m.t !== 'sym' || !SYMBYID[m.id]) return; all.set(m.id, (all.get(m.id) || 0) + 1); if (i === pageNo) cur.set(m.id, (cur.get(m.id) || 0) + 1); }));
   const ids = [...all.keys()].sort();
-  return `<section><h3>Optælling</h3>${ids.length ? `<table class="cnt"><thead><tr><th></th><th>Signatur</th><th>Side</th><th>I alt</th></tr></thead><tbody>${ids.map(id => { const s = SYMBYID[id]; return `<tr class="hlrow${hl === id ? ' on' : ''}" data-hl="${id}" title="Klik for at vise dem på siden"><td>${symIcon(s, 22)}</td><td>${esc(s.name)}</td><td>${cur.get(id) || 0}</td><td>${all.get(id)}</td></tr>`; }).join('')}</tbody></table><div class="acts"><button class="btn" id="p-count">Fuld optælling…</button><button class="btn" id="p-csv">Gem CSV</button></div>` : '<p class="muted">Placerede signaturer tælles automatisk her.</p>'}</section>`;
+  return `<section><h3>Optælling</h3>${ids.length ? `<table class="cnt"><thead><tr><th></th><th>Signatur</th><th>Side</th><th>I alt</th></tr></thead><tbody>${ids.map(id => { const s = SYMBYID[id]; return `<tr class="hlrow${hl === id ? ' on' : ''}" data-hl="${id}" title="Klik for at vise dem på siden"><td>${symIcon(s, 22)}</td><td>${escSub(s.name)}</td><td>${cur.get(id) || 0}</td><td>${all.get(id)}</td></tr>`; }).join('')}</tbody></table><div class="acts"><button class="btn" id="p-count">Fuld optælling…</button><button class="btn" id="p-csv">Gem CSV</button></div>` : '<p class="muted">Placerede signaturer tælles automatisk her.</p>'}</section>`;
 }
 function bindProps(m) {
   const on = (id, ev, fn) => { const el = document.getElementById(id); el && el.addEventListener(ev, fn); };
@@ -2840,9 +2857,9 @@ function countDialog() {
   const heads = many ? '<th class="n">Denne side</th>' : Array.from({ length: T.N }, (_, i) => `<th class="n${i === pageNo ? ' cur' : ''}">Side ${i + 1}</th>`).join('');
   const cells = (a, d) => (many ? [a[pageNo]] : a).map((v, i) => `<td class="n${!many && i === pageNo ? ' cur' : ''}">${v ? fmt(v, d) : '–'}</td>`).join('') + `<td class="n tot">${fmt(sum(a), d)}</td>`;
   const tbl = (title, unit, rows) => rows.length ? `<h4>${title}</h4><table class="cnt cntbig"><thead><tr><th></th><th>${unit}</th>${heads}<th class="n">I alt</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '';
-  const symRows = [...T.sym].map(([id, a]) => `<tr class="hlrow${hl === id ? ' on' : ''}" data-hl="${id}" title="Vis dem på siden"><td>${symIcon(SYMBYID[id], 22)}</td><td>${esc(SYMBYID[id].name)}</td>${cells(a, 0)}</tr>`);
-  const lineRows = [...T.line].map(([k, a]) => `<tr><td><svg width="22" height="22" viewBox="0 0 22 22"><path d="M2 11h18" stroke="${LINES[k].c}" stroke-width="4"/></svg></td><td>${esc(LINES[k].name)}</td>${cells(a, 1)}</tr>`);
-  const areaRows = [...T.area].map(([k, a]) => `<tr><td><svg width="22" height="22" viewBox="0 0 22 22"><rect x="3" y="5" width="16" height="12" fill="${AREAS[k].c}" fill-opacity=".35" stroke="${AREAS[k].edge || AREAS[k].c}"/></svg></td><td>${esc(AREAS[k].name)}</td>${cells(a, 1)}</tr>`);
+  const symRows = [...T.sym].map(([id, a]) => `<tr class="hlrow${hl === id ? ' on' : ''}" data-hl="${id}" title="Vis dem på siden"><td>${symIcon(SYMBYID[id], 22)}</td><td>${escSub(SYMBYID[id].name)}</td>${cells(a, 0)}</tr>`);
+  const lineRows = [...T.line].map(([k, a]) => `<tr><td><svg width="22" height="22" viewBox="0 0 22 22"><path d="M2 11h18" stroke="${LINES[k].c}" stroke-width="4"/></svg></td><td>${escSub(LINES[k].name)}</td>${cells(a, 1)}</tr>`);
+  const areaRows = [...T.area].map(([k, a]) => `<tr><td><svg width="22" height="22" viewBox="0 0 22 22"><rect x="3" y="5" width="16" height="12" fill="${AREAS[k].c}" fill-opacity=".35" stroke="${AREAS[k].edge || AREAS[k].c}"/></svg></td><td>${escSub(AREAS[k].name)}</td>${cells(a, 1)}</tr>`);
   const none = !symRows.length && !lineRows.length && !areaRows.length;
   const md = modal(`<div class="card wide count"><h3>Optælling${doc.fileName ? ' · ' + esc(baseName()) : ''}</h3>
     ${none ? '<p class="muted">Der er ingen signaturer, bygningsdele eller områder på tegningen endnu.</p>' : ''}
@@ -3683,12 +3700,14 @@ async function buildPdfBytes(opts = {}) {
             const PX = q.ff === 'plex' ? await plex(q.w || 400) : null;
             const F = PX ? PX.f : fonts[(q.bold ? 'b' : '') + (q.italic ? 'i' : '') || 'r'];
             const t = PX ? [...String(q.text)].map(c => PX.set.has(c.codePointAt(0)) ? c : '?').join('') : safeText(q.text);
-            const ls = PX && q.ls ? q.ls : 0, w = F.widthOfTextAtSize(t, q.size) + ls * Math.max(0, [...t].length - 1), dy = q.vcenter ? q.size * .36 : 0;
+            const SP = PX ? [[t, false]] : subParts(t), sz = lo => lo ? q.size * SUB_K : q.size;
+            const ls = PX && q.ls ? q.ls : 0, w = SP.reduce((x, [u, lo]) => x + F.widthOfTextAtSize(u, sz(lo)), 0) + ls * Math.max(0, [...t].length - 1), dy = q.vcenter ? q.size * .36 : 0;
             const ox = q.ox ?? q.x, oy = q.oy ?? q.y, r = (q.r || 0) * Math.PI / 180;
             lp.pushOperators(L.pushGraphicsState(), L.concatTransformationMatrix(Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), ox, oy), L.concatTransformationMatrix(1, 0, 0, -1, q.x - ox, q.y - oy + dy));
             const [cr, cg, cb] = col(q.c);
             if (ls) lp.pushOperators(L.setCharacterSpacing(ls));
-            if (t) lp.drawText(t, { x: q.anchor === 'middle' ? -w / 2 : q.anchor === 'end' ? -w : 0, y: 0, size: q.size, font: F, color: L.rgb(cr, cg, cb), opacity: q.o ?? 1 });
+            let tx = q.anchor === 'middle' ? -w / 2 : q.anchor === 'end' ? -w : 0;
+            for (const [u, lo] of SP) { if (!u) continue; lp.drawText(u, { x: tx, y: lo ? -q.size * SUB_DY : 0, size: sz(lo), font: F, color: L.rgb(cr, cg, cb), opacity: q.o ?? 1 }); tx += F.widthOfTextAtSize(u, sz(lo)); }
             lp.pushOperators(L.popGraphicsState());
           } else if (q.k === 'img') {
             const im = q.iid ? await pdfImg(q.iid) : q.brandr && BRANDR_LOGO ? await brandrLogo() : logoImg; if (!im) continue;
