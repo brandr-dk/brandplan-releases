@@ -9,6 +9,11 @@ Samme kode kører to steder:
 
 Version 0.10.
 
+## EI 30 og sænkede tal (0.25)
+
+- **Brandadskillelse EI 30 [BD-bygningsdel 30]**, fx mod tagrum: blå, stiplet streg, 0,2 m. Bilag 13 har ingen EI 30-væg; det er en supplerende signatur (bilag 13, 1.2.2) og forklares automatisk i signaturforklaringen.
+- **Sænkede tal**: EI₂, EI₁, S₂₀₀, Sₐ og CO₂ vises sænket i signaturforklaringen, tekstbokse, fritekst, panelerne og den gemte PDF. Man skriver stadig bare `EI2 30-C`; teksten gemmes uændret. Tegningshovedet, tekstfelter og valglister viser almindelige tal.
+
 ## Signaturforklaring, sidehoved og sort/hvidt underlag (0.24)
 
 - **Ingen ramme** om tegningshoved og signaturforklaring; den hvide baggrund bliver.
